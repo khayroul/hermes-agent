@@ -39,7 +39,7 @@ import threading
 import weakref
 from types import SimpleNamespace
 import uuid
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Callable, Optional
 from openai import OpenAI
 import fire
 from datetime import datetime
@@ -651,6 +651,10 @@ class AIAgent:
         # Store toolset filtering options
         self.enabled_toolsets = enabled_toolsets
         self.disabled_toolsets = disabled_toolsets
+
+        # Gate 2: generic agent-level tool extension
+        self._custom_agent_tools: dict[str, Callable[[dict, Any], str]] = {}
+        self._pending_toolsets_rebuild: list[str] | None = None
         
         # Model response configuration
         self.max_tokens = max_tokens  # None = use model default
@@ -1223,6 +1227,13 @@ class AIAgent:
                 print(f"📊 Context limit: {self.context_compressor.context_length:,} tokens (compress at {int(compression_threshold*100)}% = {self.context_compressor.threshold_tokens:,})")
             else:
                 print(f"📊 Context limit: {self.context_compressor.context_length:,} tokens (auto-compression disabled)")
+
+        # Fire on_agent_ready so plugins can inject agent-level tools
+        try:
+            from hermes_cli.plugins import invoke_hook as _invoke_hook
+            _invoke_hook("on_agent_ready", agent=self)
+        except Exception as exc:
+            logger.warning("on_agent_ready hook failed: %s", exc)
 
     def reset_session_state(self):
         """Reset all session-scoped token counters to 0 for a fresh session.
@@ -5321,6 +5332,8 @@ class AIAgent:
                 max_iterations=function_args.get("max_iterations"),
                 parent_agent=self,
             )
+        elif function_name in self._custom_agent_tools:
+            return self._custom_agent_tools[function_name](function_args, self)
         else:
             return handle_function_call(
                 function_name, function_args, effective_task_id,
@@ -7769,7 +7782,24 @@ class AIAgent:
                     # Save session log incrementally (so progress is visible even if interrupted)
                     self._session_messages = messages
                     self._save_session_log(messages)
-                    
+
+                    # Gate 2: check for pending toolset rebuild
+                    if self._pending_toolsets_rebuild is not None:
+                        self.enabled_toolsets = self._pending_toolsets_rebuild
+                        self._pending_toolsets_rebuild = None
+                        self.tools = get_tool_definitions(
+                            enabled_toolsets=self.enabled_toolsets,
+                            disabled_toolsets=self.disabled_toolsets,
+                            quiet_mode=True,
+                        )
+                        self.valid_tool_names = {
+                            tool["function"]["name"] for tool in self.tools
+                        } if self.tools else set()
+                        if not self.quiet_mode:
+                            self._safe_print(
+                                f"🔄 Tool surface rebuilt ({len(self.tools)} tools)"
+                            )
+
                     # Continue loop for next response
                     continue
                 

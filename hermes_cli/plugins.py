@@ -56,6 +56,7 @@ VALID_HOOKS: Set[str] = {
     "post_llm_call",
     "on_session_start",
     "on_session_end",
+    "on_agent_ready",
 }
 
 ENTRY_POINTS_GROUP = "hermes_agent.plugins"
