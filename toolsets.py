@@ -25,6 +25,8 @@ Usage:
 
 from typing import List, Dict, Any, Set, Optional
 
+from hermes_cli.registry_loader import get_registry
+
 
 # Shared tool list for CLI and all messaging platform toolsets.
 # Edit this once to update all platforms simultaneously.
@@ -434,8 +436,9 @@ def resolve_toolset(name: str, visited: Set[str] = None) -> List[str]:
         # Fall back to tool registry for plugin-provided toolsets
         if name in _get_plugin_toolset_names():
             try:
-                from tools.registry import registry
-                return [e.name for e in registry._tools.values() if e.toolset == name]
+                registry = get_registry()
+                if registry is not None:
+                    return [e.name for e in registry._tools.values() if e.toolset == name]
             except Exception:
                 pass
         return []
@@ -479,7 +482,9 @@ def _get_plugin_toolset_names() -> Set[str]:
     ``TOOLSETS`` dict — i.e. they were added by plugins at load time.
     """
     try:
-        from tools.registry import registry
+        registry = get_registry()
+        if registry is None:
+            return set()
         return {
             entry.toolset
             for entry in registry._tools.values()
@@ -503,12 +508,13 @@ def get_all_toolsets() -> Dict[str, Dict[str, Any]]:
     for ts_name in _get_plugin_toolset_names():
         if ts_name not in result:
             try:
-                from tools.registry import registry
-                tools = [e.name for e in registry._tools.values() if e.toolset == ts_name]
-                result[ts_name] = {
-                    "description": f"Plugin toolset: {ts_name}",
-                    "tools": tools,
-                }
+                registry = get_registry()
+                if registry is not None:
+                    tools = [e.name for e in registry._tools.values() if e.toolset == ts_name]
+                    result[ts_name] = {
+                        "description": f"Plugin toolset: {ts_name}",
+                        "tools": tools,
+                    }
             except Exception:
                 pass
     return result

@@ -309,6 +309,36 @@ class TestPluginContext:
         from tools.registry import registry
         assert "plugin_echo" in registry._tools
 
+    def test_register_tool_recovers_from_foreign_tools_module(self, tmp_path, monkeypatch):
+        """Plugin tool registration prefers Hermes even if another tools module is loaded."""
+        plugins_dir = tmp_path / "hermes_test" / "plugins"
+        plugin_dir = plugins_dir / "tool_plugin"
+        plugin_dir.mkdir(parents=True)
+        (plugin_dir / "plugin.yaml").write_text(yaml.dump({"name": "tool_plugin"}))
+        (plugin_dir / "__init__.py").write_text(
+            'def register(ctx):\n'
+            '    ctx.register_tool(\n'
+            '        name="plugin_echo_collision",\n'
+            '        toolset="plugin_tool_plugin",\n'
+            '        schema={"name": "plugin_echo_collision", "description": "Echo", "parameters": {"type": "object", "properties": {}}},\n'
+            '        handler=lambda args, **kw: "echo",\n'
+            '    )\n'
+        )
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes_test"))
+
+        foreign_tools = types.ModuleType("tools")
+        foreign_tools.__file__ = str(tmp_path / "foreign_tools" / "__init__.py")
+        monkeypatch.setitem(sys.modules, "tools", foreign_tools)
+        sys.modules.pop("tools.registry", None)
+
+        mgr = PluginManager()
+        mgr.discover_and_load()
+
+        from hermes_cli.registry_loader import get_registry_or_raise
+
+        registry = get_registry_or_raise()
+        assert "plugin_echo_collision" in registry._tools
+
 
 # ── TestPluginToolVisibility ───────────────────────────────────────────────
 

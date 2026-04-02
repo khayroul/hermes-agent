@@ -21,8 +21,8 @@ points.
 
 Tool registration
 -----------------
-``PluginContext.register_tool()`` delegates to ``tools.registry.register()``
-so plugin-defined tools appear alongside the built-in tools.
+``PluginContext.register_tool()`` binds to Hermes' own tool registry even when
+another project on ``sys.path`` also ships a top-level ``tools`` package.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ import types
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
+
+from hermes_cli.registry_loader import get_registry_or_raise
 
 try:
     import yaml
@@ -137,7 +139,7 @@ class PluginContext:
         emoji: str = "",
     ) -> None:
         """Register a tool in the global registry **and** track it as plugin-provided."""
-        from tools.registry import registry
+        registry = get_registry_or_raise()
 
         registry.register(
             name=name,
@@ -526,8 +528,8 @@ def get_plugin_toolsets() -> List[tuple]:
         return []
 
     try:
-        from tools.registry import registry
-    except Exception:
+        registry = get_registry_or_raise()
+    except ImportError:
         return []
 
     # Group plugin tool names by their toolset

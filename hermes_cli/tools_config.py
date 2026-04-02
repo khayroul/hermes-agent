@@ -20,6 +20,7 @@ from hermes_cli.config import (
     load_config, save_config, get_env_value, save_env_value,
 )
 from hermes_cli.colors import Colors, color
+from hermes_cli.registry_loader import get_registry
 
 logger = logging.getLogger(__name__)
 
@@ -723,8 +724,13 @@ def _estimate_tool_tokens() -> Dict[str, int]:
     try:
         # Trigger full tool discovery (imports all tool modules).
         import model_tools  # noqa: F401
-        from tools.registry import registry
     except Exception:
+        logger.debug("Tool registry unavailable; skipping token estimation")
+        _tool_token_cache = {}
+        return _tool_token_cache
+
+    registry = get_registry()
+    if registry is None:
         logger.debug("Tool registry unavailable; skipping token estimation")
         _tool_token_cache = {}
         return _tool_token_cache

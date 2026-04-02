@@ -26,10 +26,12 @@ import logging
 import threading
 from typing import Dict, Any, List, Optional, Tuple
 
-from tools.registry import registry
+from hermes_cli.registry_loader import get_registry_or_raise
 from toolsets import resolve_toolset, validate_toolset
 
 logger = logging.getLogger(__name__)
+
+registry = get_registry_or_raise()
 
 
 # =============================================================================

@@ -11,6 +11,8 @@ import sys
 import threading
 import time
 
+from hermes_cli.registry_loader import get_registry
+
 # ANSI escape codes for coloring tool failure indicators
 _RED = "\033[31m"
 _RESET = "\033[0m"
@@ -92,7 +94,9 @@ def get_tool_emoji(tool_name: str, default: str = "⚡") -> str:
             return override
     # 2. Registry default
     try:
-        from tools.registry import registry
+        registry = get_registry()
+        if registry is None:
+            raise ImportError("tool registry unavailable")
         emoji = registry.get_emoji(tool_name, default="")
         if emoji:
             return emoji
