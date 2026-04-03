@@ -926,11 +926,7 @@ class AIAgent:
                       " → ".join(f"{f['model']} ({f['provider']})" for f in self._fallback_chain))
 
         # Get available tools with filtering
-        self.tools = get_tool_definitions(
-            enabled_toolsets=enabled_toolsets,
-            disabled_toolsets=disabled_toolsets,
-            quiet_mode=self.quiet_mode,
-        )
+        self._refresh_tool_surface(quiet_mode=self.quiet_mode)
         
         # Show tool configuration and store valid tool names for validation
         self.valid_tool_names = set()
@@ -1234,6 +1230,42 @@ class AIAgent:
             _invoke_hook("on_agent_ready", agent=self)
         except Exception as exc:
             logger.warning("on_agent_ready hook failed: %s", exc)
+
+    def _refresh_tool_surface(self, *, quiet_mode: bool) -> None:
+        """Recompute the active tool surface for the current agent state."""
+        self.tools = get_tool_definitions(
+            enabled_toolsets=self.enabled_toolsets,
+            disabled_toolsets=self.disabled_toolsets,
+            quiet_mode=quiet_mode,
+        )
+        self.valid_tool_names = {
+            tool["function"]["name"] for tool in self.tools
+        } if self.tools else set()
+
+    def _prepare_turn_tool_surface(
+        self,
+        *,
+        user_message: str,
+        conversation_history: List[Dict[str, Any]],
+        is_first_turn: bool,
+    ) -> None:
+        """Let plugins prime turn state before tool availability is resolved."""
+        try:
+            from hermes_cli.plugins import invoke_hook as _invoke_hook
+
+            _invoke_hook(
+                "pre_tool_resolution",
+                session_id=self.session_id,
+                user_message=user_message,
+                conversation_history=list(conversation_history),
+                is_first_turn=is_first_turn,
+                model=self.model,
+                platform=getattr(self, "platform", None) or "",
+            )
+        except Exception as exc:
+            logger.warning("pre_tool_resolution hook failed: %s", exc)
+
+        self._refresh_tool_surface(quiet_mode=True)
 
     def reset_session_state(self):
         """Reset all session-scoped token counters to 0 for a fresh session.
@@ -2388,14 +2420,7 @@ class AIAgent:
 
         # Rebuild tool surface after Honcho context injection. Tool availability
         # is check_fn-gated and may change once session context is attached.
-        self.tools = get_tool_definitions(
-            enabled_toolsets=enabled_toolsets,
-            disabled_toolsets=disabled_toolsets,
-            quiet_mode=True,
-        )
-        self.valid_tool_names = {
-            tool["function"]["name"] for tool in self.tools
-        } if self.tools else set()
+        self._refresh_tool_surface(quiet_mode=True)
 
         if hcfg.recall_mode == "context":
             self._strip_honcho_tools_from_surface()
@@ -6119,6 +6144,14 @@ class AIAgent:
         # Honcho should receive the actual user input, not system nudges.
         original_user_message = persist_user_message if persist_user_message is not None else user_message
 
+        turn_history_preview = list(messages)
+        turn_history_preview.append({"role": "user", "content": original_user_message})
+        self._prepare_turn_tool_surface(
+            user_message=original_user_message,
+            conversation_history=turn_history_preview,
+            is_first_turn=(not bool(conversation_history)),
+        )
+
         # Track memory nudge trigger (turn-based, checked here).
         # Skill trigger is checked AFTER the agent loop completes, based on
         # how many tool iterations THIS turn used.
@@ -7787,14 +7820,7 @@ class AIAgent:
                     if self._pending_toolsets_rebuild is not None:
                         self.enabled_toolsets = self._pending_toolsets_rebuild
                         self._pending_toolsets_rebuild = None
-                        self.tools = get_tool_definitions(
-                            enabled_toolsets=self.enabled_toolsets,
-                            disabled_toolsets=self.disabled_toolsets,
-                            quiet_mode=True,
-                        )
-                        self.valid_tool_names = {
-                            tool["function"]["name"] for tool in self.tools
-                        } if self.tools else set()
+                        self._refresh_tool_surface(quiet_mode=True)
                         if not self.quiet_mode:
                             self._safe_print(
                                 f"🔄 Tool surface rebuilt ({len(self.tools)} tools)"

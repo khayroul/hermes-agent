@@ -52,6 +52,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 VALID_HOOKS: Set[str] = {
+    "pre_tool_resolution",
     "pre_tool_call",
     "post_tool_call",
     "pre_llm_call",
