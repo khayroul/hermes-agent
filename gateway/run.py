@@ -222,6 +222,13 @@ from gateway.session import (
     build_session_context_prompt,
     build_session_key,
 )
+from gateway.poster_sessions import (
+    clear_poster_session_env,
+    clear_poster_session_state,
+    observe_telegram_poster_turn,
+    record_poster_agent_result,
+    set_poster_session_env,
+)
 from gateway.delivery import DeliveryRouter
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, MessageType
 
@@ -1800,7 +1807,11 @@ class GatewayRunner:
                     adapter._pending_messages[_quick_key] = queued_event
                 return "Queued for the next turn."
 
-            if event.message_type == MessageType.PHOTO:
+            _is_image_document = (
+                event.message_type == MessageType.DOCUMENT
+                and any(media_type.startswith("image/") for media_type in event.media_types)
+            )
+            if event.message_type == MessageType.PHOTO or _is_image_document:
                 logger.debug("PRIORITY photo follow-up for session %s — queueing without interrupt", _quick_key[:20])
                 adapter = self.adapters.get(source.platform)
                 if adapter:
@@ -2085,12 +2096,23 @@ class GatewayRunner:
                 "session_id": session_entry.session_id,
                 "session_key": session_key,
             })
+
+        if source.platform == Platform.TELEGRAM:
+            poster_turn = observe_telegram_poster_turn(
+                session_key=session_key,
+                session_id=session_entry.session_id,
+                event=event,
+            )
+            if poster_turn.direct_response:
+                return poster_turn.direct_response
         
         # Build session context
         context = build_session_context(source, self.config, session_entry)
         
         # Set environment variables for tools
         self._set_session_env(context)
+        if source.platform == Platform.TELEGRAM:
+            set_poster_session_env(session_key, session_entry.session_id)
         
         # Read privacy.redact_pii from config (re-read per message)
         _redact_pii = False
@@ -2680,6 +2702,14 @@ class GatewayRunner:
 
             response = agent_result.get("final_response") or ""
             agent_messages = agent_result.get("messages", [])
+            if source.platform == Platform.TELEGRAM:
+                record_poster_agent_result(
+                    session_key=session_key,
+                    session_id=session_entry.session_id,
+                    user_message=event.text or message_text,
+                    messages=agent_messages,
+                )
+                set_poster_session_env(session_key, session_entry.session_id)
 
             # Surface error details when the agent failed silently (final_response=None)
             if not response and agent_result.get("failed"):
@@ -3041,6 +3071,7 @@ class GatewayRunner:
         
         # Reset the session
         new_entry = self.session_store.reset_session(session_key)
+        clear_poster_session_state(session_key)
 
         # Emit session:end hook (session is ending)
         await self.hooks.emit("session:end", {
@@ -4862,6 +4893,7 @@ class GatewayRunner:
         for var in ["HERMES_SESSION_PLATFORM", "HERMES_SESSION_CHAT_ID", "HERMES_SESSION_CHAT_NAME", "HERMES_SESSION_THREAD_ID"]:
             if var in os.environ:
                 del os.environ[var]
+        clear_poster_session_env()
     
     async def _enrich_message_with_vision(
         self,

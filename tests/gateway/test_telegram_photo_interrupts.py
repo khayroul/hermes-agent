@@ -1,7 +1,18 @@
 import asyncio
+import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+
+sys.modules.setdefault(
+    "prompt_toolkit.auto_suggest",
+    SimpleNamespace(AutoSuggest=object, Suggestion=object),
+)
+sys.modules.setdefault(
+    "prompt_toolkit.completion",
+    SimpleNamespace(Completer=object, Completion=object),
+)
 
 from gateway.config import GatewayConfig, Platform, PlatformConfig
 from gateway.platforms.base import MessageEvent, MessageType

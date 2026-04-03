@@ -189,6 +189,26 @@ class TestDocumentDownloadBlock:
         assert event.media_types == ["application/pdf"]
 
     @pytest.mark.asyncio
+    async def test_supported_png_image_document_is_cached(self, adapter):
+        image_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+        file_obj = _make_file_obj(image_bytes)
+        doc = _make_document(
+            file_name="sample-poster.png",
+            mime_type="image/png",
+            file_size=len(image_bytes),
+            file_obj=file_obj,
+        )
+        msg = _make_message(document=doc)
+        update = _make_update(msg)
+
+        await adapter._handle_media_message(update, MagicMock())
+        event = adapter.handle_message.call_args[0][0]
+
+        assert len(event.media_urls) == 1
+        assert os.path.exists(event.media_urls[0])
+        assert event.media_types == ["image/png"]
+
+    @pytest.mark.asyncio
     async def test_supported_txt_injects_content(self, adapter):
         content = b"Hello from a text file"
         file_obj = _make_file_obj(content)

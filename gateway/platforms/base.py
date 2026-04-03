@@ -232,6 +232,9 @@ async def cache_audio_from_url(url: str, ext: str = ".ogg", retries: int = 2) ->
 DOCUMENT_CACHE_DIR = get_hermes_dir("cache/documents", "document_cache")
 
 SUPPORTED_DOCUMENT_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
     ".pdf": "application/pdf",
     ".md": "text/markdown",
     ".txt": "text/plain",
